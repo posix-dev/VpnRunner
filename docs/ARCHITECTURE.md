@@ -189,8 +189,8 @@ VpnController.run, ветка abroad:
 - **outbounds** (`serverOutbounds`): все серверы + `auto` (urltest) + `proxy` (selector, `default` = выбранный) + `direct`.
 - Дома `probeBeforeConnect` запускает временный sing-box в отдельной папке без TUN на свободном локальном порту. В режиме «Авто» сначала проверяется последний рабочий сервер из `cache/last-working-server`. Полный поиск запускается, если сохранённого сервера нет в списке или он недоступен. При ручном выборе остальные серверы проверяются, если оба HTTPS-запроса через выбранный сервер не проходят. `findWorkingServer` проверяет серверы группами до шести и выбирает ответивший с наименьшей задержкой по всему списку кандидатов. Временный процесс завершается до запуска основного sing-box.
 - `AppState.startMonitor` проверяет активный сервер примерно каждые 20 секунд через Clash API. При недоступности применяет рабочую замену только к текущему подключению. Ручной выбор в настройках сохраняется.
-- **TUN** `172.19.0.1/30`, `auto_route`, `strict_route: false` (true ломает маршруты Cisco на Windows), `route_exclude_address` = рабочие подсети + DNS Cisco (+ адреса российских серверов из-за рубежа). На macOS имя utun выбирает sing-box.
-- **route.rules** по порядку: sniff → hijack-dns → private → российские серверы (abroad) → рабочие подсети/домены → хосты подписок (через `proxy`) → PROXY-правила → DIRECT-правила → российские сайты (дома `direct`, из-за рубежа `proxy`). `final`: `proxy`, из-за рубежа при `!allViaRu` — `direct`.
+- **TUN** `172.19.0.1/30`, `auto_route`, `strict_route: false` (true ломает маршруты Cisco на Windows), `route_exclude_address` = рабочие подсети + DNS Cisco (+ адреса российских серверов из-за рубежа). В обычном режиме macOS добавляется `fd7b:5f36:91a2::1/126`, чтобы внешний IPv6 попадал в TUN. Без адреса IPv6 системный маршрут по IPv6 может остаться на Wi‑Fi. Имя utun на macOS выбирает sing-box.
+- **route.rules** по порядку: в обычном режиме macOS внешний IPv6 на входе TUN отклоняется до sniff, чтобы клиент мог перейти на IPv4. Дальше: sniff → hijack-dns → private → российские серверы (abroad) → рабочие подсети/домены → хосты подписок (через `proxy`) → PROXY-правила → DIRECT-правила → российские сайты (дома `direct`, из-за рубежа `proxy`). `final`: `proxy`, из-за рубежа при `!allViaRu` — `direct`.
 - **DNS**: `dns-remote` (DoH 1.1.1.1 через `proxy`, final); `dns-direct` (дома UDP 77.88.8.8, из-за рубежа DoH 1.1.1.1 напрямую); `dns-work` (DNS Cisco, `bind_interface` = utun Cisco) — **только** для рабочих доменов (свои + присланные сервером); `dns-pin` (`type: hosts`) — адреса российских серверов, чтобы не спрашивать DNS, который ходит через них же. `strategy: ipv4_only`.
 - Clash API `127.0.0.1:9090`, mixed-прокси `127.0.0.1:2080`, `cache.db` в run/.
 
@@ -233,7 +233,7 @@ pass  tcp/udp к <vr_ru>                 (адреса российских се
 block tcp/udp порт 53                   (обычный DNS мимо туннелей)
 pass  к <vr_lan>, DHCP                  (локальная сеть, link-local, multicast)
 pass  tcp/udp user root                 (только если есть «напрямую»: allViaRu=false или DIRECT-правила — это sing-box)
-block всё остальное                      (в т.ч. IPv6: TUN только IPv4)
+block всё остальное                      (в этом режиме TUN только IPv4)
 ```
 Снимается в `cleanup` последним (после openconnect и цепочки). Остался после сбоя — `killSwitchStuck()` → карточка на главной → `releaseKillSwitch()` (отдельный запрос пароля); также его снимает следующий Run (`ks_release` в начале супервизора).
 

@@ -59,6 +59,8 @@ object SingBoxConfig {
         // Из-за рубежа российские сайты идут через российский VPN; когда через него и так всё — их списки не нужны.
         val ruRules = if (abroad != null) !abroad.allViaRu else settings.russiaDirect
         val ruOutbound = if (abroad != null) PROXY_TAG else DIRECT_TAG
+        val osName = System.getProperty("os.name").lowercase()
+        val captureIpv6 = osName.contains("mac") && abroad == null
 
         val directDomains = settings.rules.filter { it.mode == RuleMode.DIRECT }.map { normalizeDomain(it.domain) }.filter { it.isNotEmpty() }
         val proxyDomains = settings.rules.filter { it.mode == RuleMode.PROXY }.map { normalizeDomain(it.domain) }.filter { it.isNotEmpty() }
@@ -104,11 +106,24 @@ object SingBoxConfig {
         }
 
         // ---- route ----
-        val routeRules = arrayListOf<Any?>(
+        val routeRules = ArrayList<Any?>()
+        if (captureIpv6) {
+            // Отклоняем внешний IPv6 до определения протокола, чтобы приложение могло сразу попробовать IPv4.
+            // Подписка может не поддерживать IPv6. Рабочие подсети Cisco исключены из TUN на уровне системы.
+            routeRules.add(linkedMapOf(
+                "type" to "logical", "mode" to "and",
+                "rules" to listOf(
+                    linkedMapOf("inbound" to "tun-in", "ip_version" to 6),
+                    linkedMapOf("ip_is_private" to true, "invert" to true),
+                ),
+                "action" to "reject", "no_drop" to true,
+            ))
+        }
+        routeRules.addAll(listOf(
             linkedMapOf("action" to "sniff"),
             linkedMapOf("protocol" to "dns", "action" to "hijack-dns"),
             linkedMapOf("ip_is_private" to true, "outbound" to DIRECT_TAG),
-        )
+        ))
         // Российские серверы мимо TUN (route_exclude_address): если что-то всё же попало сюда — тоже напрямую, без VPN в VPN.
         val ruIps = abroad?.ruIps.orEmpty().map { "$it/32" }
         if (ruIps.isNotEmpty()) routeRules.add(linkedMapOf("ip_cidr" to ruIps, "outbound" to DIRECT_TAG))
@@ -128,16 +143,20 @@ object SingBoxConfig {
             }
         }
 
+        val tunAddresses = mutableListOf("$TUN_ADDRESS/30")
+        // Без адреса IPv6 macOS оставляет этот трафик в физической сети, даже когда IPv4 идёт через VPN.
+        if (captureIpv6) tunAddresses.add("fd7b:5f36:91a2::1/126")
+
         val tun = linkedMapOf<String, Any?>(
             "type" to "tun", "tag" to "tun-in",
-            "address" to listOf("$TUN_ADDRESS/30"),
+            "address" to tunAddresses,
             "mtu" to 1500,
             "auto_route" to true,
             "strict_route" to false, // true ломает маршруты Cisco на Windows
             "stack" to "mixed",
         )
         // На macOS имя может быть только utunN — sing-box сам возьмёт свободный (utun с Cisco уже занят).
-        if (System.getProperty("os.name").lowercase().contains("win")) tun["interface_name"] = "VpnRunner"
+        if (osName.contains("win")) tun["interface_name"] = "VpnRunner"
         (workSubnets + ruIps).takeIf { it.isNotEmpty() }?.let { tun["route_exclude_address"] = it }
 
         val route = linkedMapOf<String, Any?>(

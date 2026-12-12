@@ -285,6 +285,8 @@ class MacBackend(override val runDir: File) : VpnBackend {
         appendLine("  search=\$(sed -n 's/^DOMAINS=//p' cisco.state 2>/dev/null | awk '{ print \$1 }')")
         appendLine("  {")
         appendLine("    echo open; echo d.init; echo 'd.add ServerAddresses * ${SingBoxConfig.TUN_DNS}'")
+        appendLine("    echo 'd.add SupplementalMatchDomains * \"\"'")
+        appendLine("    echo 'd.add SupplementalMatchOrders * # 1'")
         appendLine("    [ -n \"\$search\" ] && echo \"d.add SearchDomains * \$search\"")
         appendLine("    echo 'set $key/DNS'")
         appendLine("    echo d.init; echo 'd.add Addresses * ${SingBoxConfig.TUN_ADDRESS}'; echo 'd.add SubnetMasks * 255.255.255.255'")
