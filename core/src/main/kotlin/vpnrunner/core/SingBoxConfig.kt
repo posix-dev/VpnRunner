@@ -38,7 +38,7 @@ object SingBoxConfig {
     fun buildServerProbe(servers: List<Server>, api: String): Map<String, Any?> = linkedMapOf(
         "outbounds" to servers.map { it.outbound + ("tag" to tagFor(it)) },
         "dns" to linkedMapOf(
-            "servers" to listOf(linkedMapOf("type" to "udp", "tag" to "dns-direct", "server" to "77.88.8.8")),
+            "servers" to listOf(linkedMapOf("type" to "tls", "tag" to "dns-direct", "server" to "77.88.8.8", "server_port" to 853)),
             "strategy" to "ipv4_only",
         ),
         "route" to linkedMapOf("default_domain_resolver" to "dns-direct", "auto_detect_interface" to true),
@@ -80,8 +80,9 @@ object SingBoxConfig {
         val dnsServers = arrayListOf<Any?>(
             linkedMapOf("type" to "https", "tag" to "dns-remote", "server" to "1.1.1.1", "detour" to PROXY_TAG),
             // Из-за рубежа — зашифрованный: местный провайдер не видит имён (и что вы ходите в VPN).
+            // Дома — DoT на 77.88.8.8:853: защищён от перехвата порта 53 сетевыми расширениями (ProxyBridge и др.).
             if (abroad != null) linkedMapOf("type" to "https", "tag" to "dns-direct", "server" to "1.1.1.1")
-            else linkedMapOf("type" to "udp", "tag" to "dns-direct", "server" to "77.88.8.8"),
+            else linkedMapOf("type" to "tls", "tag" to "dns-direct", "server" to "77.88.8.8", "server_port" to 853),
         )
         pinnedDns(abroad?.pinned.orEmpty())?.let { dnsServers.add(it) }
         val dnsRules = ArrayList<Any?>()
@@ -157,7 +158,8 @@ object SingBoxConfig {
         )
         // На macOS имя может быть только utunN — sing-box сам возьмёт свободный (utun с Cisco уже занят).
         if (osName.contains("win")) tun["interface_name"] = "VpnRunner"
-        (workSubnets + ruIps).takeIf { it.isNotEmpty() }?.let { tun["route_exclude_address"] = it }
+        val directDnsIps = if (abroad == null) listOf("77.88.8.8/32") else emptyList()
+        (workSubnets + ruIps + directDnsIps).takeIf { it.isNotEmpty() }?.let { tun["route_exclude_address"] = it }
 
         val route = linkedMapOf<String, Any?>(
             "rules" to routeRules,
