@@ -34,7 +34,7 @@ data class CiscoSettings(
     val workSubnets: List<String> = emptyList(),
     /** Домены, которые резолвить через DNS Cisco (corp.local и т.п.). */
     val workDomains: List<String> = emptyList(),
-    /** Отпечаток сертификата сервера, если он самоподписанный (pin-sha256:...). */
+    /** Закреплённый отпечаток открытого ключа сервера (pin-sha256:...). */
     val serverCert: String = "",
     /** Код Google Authenticator вводится в одно поле с паролем (пароль+код). */
     val otpCombined: Boolean = false,
@@ -200,7 +200,8 @@ data class AppSettings(
         val tmp = File(file.path + ".tmp")
         tmp.writeText(Json.write(m))
         Fs.restrictToOwner(tmp)
-        tmp.renameTo(file) || run { file.delete(); tmp.renameTo(file) }
+        // Если запись не удалась, вызывающий код должен узнать об этом, а прежний файл остаться на месте.
+        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }
 

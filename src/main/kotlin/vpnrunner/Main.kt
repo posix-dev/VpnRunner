@@ -1,6 +1,10 @@
 package vpnrunner
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -75,6 +79,7 @@ private fun app() = application {
         }
     }
     var windowVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(state.pinChange) { if (state.pinChange != null) windowVisible = true }
     val trayState = rememberTrayState()
     // Рабочие напоминания, новые MR и назначения Jira — уведомлением macOS / Windows от значка
     LaunchedEffect(Unit) {
@@ -105,7 +110,7 @@ private fun app() = application {
         },
         onAction = { windowVisible = true },
         menu = {
-            Item("Включить", enabled = state.phase == Phase.STOPPED, onClick = { state.run() })
+            Item("Включить", enabled = state.phase == Phase.STOPPED && state.pinChange == null, onClick = { state.run() })
             // До конца рабочего дня спросит подтверждение — поэтому сначала показываем окно
             Item("Выключить", enabled = state.phase == Phase.RUNNING || state.phase == Phase.STARTING, onClick = { windowVisible = true; state.requestStop() })
             Separator()
@@ -133,6 +138,32 @@ private fun app() = application {
             )
         }
         AppTheme {
+            state.pinChange?.let { change ->
+                var checked by remember(change) { mutableStateOf(false) }
+                AlertDialog(
+                    onDismissRequest = { state.resolvePinChange(change, false) },
+                    title = { Text("Ключ сервера Cisco изменился") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(change.host, style = MaterialTheme.typography.titleMedium)
+                            Text("Подключение остановлено. Причиной может быть замена сертификата или подмена сервера. Сверьте новый отпечаток с ИТ-службой по независимому каналу.")
+                            Text("Сохранённый отпечаток")
+                            SelectionContainer { Text(change.previous, fontFamily = FontFamily.Monospace) }
+                            Text("Новый отпечаток")
+                            SelectionContainer { Text(change.offered, fontFamily = FontFamily.Monospace) }
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked, onCheckedChange = { checked = it })
+                                Text("Я сверил новый отпечаток с ИТ-службой")
+                            }
+                            Text("После сохранения нажмите Run для подключения.")
+                        }
+                    },
+                    confirmButton = {
+                        Button(enabled = checked, onClick = { state.resolvePinChange(change, true) }) { Text("Сохранить отпечаток") }
+                    },
+                    dismissButton = { TextButton(onClick = { state.resolvePinChange(change, false) }) { Text("Отмена") } },
+                )
+            }
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 AppScreen(state)
             }

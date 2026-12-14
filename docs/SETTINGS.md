@@ -20,7 +20,7 @@ macOS: `~/Library/Application Support/VpnRunner/settings.json`, Windows: `%APPDA
 | `cisco.user`, `cisco.authGroup` | `""` | Главная → Быстрый доступ → Cisco | Логин и группа (`--authgroup`) |
 | `cisco.workSubnets[]` | `[]` | Главная → Быстрый доступ → Cisco | Что пускать через Cisco. Пусто — что прислал сервер |
 | `cisco.workDomains[]` | `[]` | Главная → Быстрый доступ → Cisco | Рабочие домены: их (и только их) DNS-запросы — в DNS Cisco. Дополняют присланные сервером |
-| `cisco.serverCert` | `""` | Главная → Быстрый доступ → Cisco | `pin-sha256:…` для самоподписанного сертификата (`--servercert`) |
+| `cisco.serverCert` | `""` | Главная → Быстрый доступ → Cisco | Закреплённый отпечаток ключа `pin-sha256:…` (`--servercert`). Диалог смены ключа сохраняет его только после подтверждения. |
 | `cisco.otpCombined` | `false` | Главная → Быстрый доступ → Cisco | Код TOTP дописывается к паролю в том же поле |
 | `openconnectPath`, `vpncScriptPath`, `singboxPath` | `""` | Настройки Cisco → Дополнительно | Пути; пусто — автопоиск (`Platform.find*`: Homebrew, PATH, `appDir/bin`) |
 | `browserUrl` | `""` | Браузер | Последний открытый адрес |

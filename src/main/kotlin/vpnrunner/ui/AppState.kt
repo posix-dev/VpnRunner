@@ -522,9 +522,31 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    var pinChange by mutableStateOf<CiscoPinChange?>(null)
+        private set
+
+    fun resolvePinChange(change: CiscoPinChange, accept: Boolean) {
+        if (pinChange !== change) return
+        pinChange = null
+        if (!accept) return
+        if (phase != Phase.STOPPED || !change.matches(settings.cisco)) {
+            error = "Настройки Cisco изменились. Повторите подключение для новой проверки."
+            return
+        }
+        val next = settings.copy(cisco = settings.cisco.copy(serverCert = change.offered))
+        runCatching {
+            check(change.matches(AppSettings.load(Platform.settingsFile).cisco)) { "Настройки Cisco изменились на диске" }
+            next.save(Platform.settingsFile)
+        }.onSuccess {
+            settings = next
+            error = null
+            log("Новый отпечаток Cisco сохранён. Для подключения нажмите Run.")
+        }.onFailure { error = "Не удалось сохранить отпечаток Cisco. ${it.message}" }
+    }
+
     fun run() {
         val c = controller ?: return
-        if (phase != Phase.STOPPED) return
+        if (phase != Phase.STOPPED || pinChange != null) return
         if (!isAdmin) { error = "Запустите программу от имени администратора"; return }
         error = null
         phase = Phase.STARTING
@@ -548,6 +570,7 @@ class AppState(private val scope: CoroutineScope) {
             }.onFailure {
                 log("Ошибка: ${it.message}")
                 error = it.message
+                if (phase == Phase.STARTING && it is CiscoPinChange && it.matches(settings.cisco)) pinChange = it
                 ciscoUp = false
                 phase = Phase.STOPPED
                 killSwitchStuck = backend?.killSwitchStuck() == true

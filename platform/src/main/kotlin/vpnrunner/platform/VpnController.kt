@@ -134,7 +134,7 @@ class VpnController(
 
         var state: CiscoState? = null
         if (cisco != null) {
-            state = waitForCisco(settings.cisco)
+            state = waitForCisco(settings.cisco, abroad)
             lastCiscoState = state
             checkCiscoRoutes(state)
             runCatching { File(backend.runDir, "route-fix.log").readLines() }.getOrDefault(emptyList())
@@ -364,7 +364,7 @@ class VpnController(
         pendingTokenFile = null
     }
 
-    private fun waitForCisco(c: CiscoSettings, timeoutMs: Long = 90_000): CiscoState {
+    private fun waitForCisco(c: CiscoSettings, viaProxy: Boolean, timeoutMs: Long = 90_000): CiscoState {
         val deadline = System.currentTimeMillis() + timeoutMs
         Thread.sleep(1000)
         while (System.currentTimeMillis() < deadline) {
@@ -373,18 +373,19 @@ class VpnController(
             if (!backend.ciscoAlive() && System.currentTimeMillis() > deadline - timeoutMs + 5000) {
                 wipeTokenFile()
                 backend.stop()
-                throw IllegalStateException("Cisco не подключился: ${explainCiscoFailure(c)}")
+                throw IllegalStateException("Cisco не подключился: ${explainCiscoFailure(c, viaProxy)}")
             }
             Thread.sleep(500)
         }
         wipeTokenFile()
         backend.stop()
-        throw IllegalStateException("Cisco не подключился за ${timeoutMs / 1000} с: ${explainCiscoFailure(c)}")
+        throw IllegalStateException("Cisco не подключился за ${timeoutMs / 1000} с: ${explainCiscoFailure(c, viaProxy)}")
     }
 
-    private fun explainCiscoFailure(c: CiscoSettings): String {
+    private fun explainCiscoFailure(c: CiscoSettings, viaProxy: Boolean): String {
         val all = runCatching { backend.ciscoLog.readLines() }.getOrDefault(emptyList())
         val text = all.joinToString("\n")
+        CiscoPinChange.parse(c, all)?.let { throw it }
         val authFailed = { line: String ->
             line.contains("Authentication failed", true) || line.contains("Login failed", true) || line.contains("Login denied", true)
         }
@@ -392,6 +393,8 @@ class VpnController(
         val tokenSent = text.contains("Generating OATH TOTP token code", true)
         val hasTotp = !secrets.get(SecretStore.CISCO_TOTP).isNullOrBlank()
         val hint = when {
+            text.contains("specified via --servercert", true) ->
+                "отпечаток ключа Cisco не совпал. Проверьте адрес шлюза и сверьте отпечаток с ИТ-службой"
             authFailed(text) && (tokenSent || c.otpCombined) ->
                 "сервер не принял логин, пароль или код Google Authenticator. Логин должен быть ровно тот, что в AnyConnect " +
                     "(обычно без @домена). Сверьте «Текущий код» во вкладке Cisco с TOTP Vault: не совпадает — сохраните секрет заново"
@@ -404,11 +407,11 @@ class VpnController(
             text.contains("User input required", true) && !hasTotp ->
                 "сервер спрашивает второй пароль (код) — сохраните во вкладке Cisco секрет Google Authenticator"
             // «Server certificate verify failed» openconnect пишет и тогда, когда отпечаток указан и совпал, —
-            // настоящий отказ только «Certificate from VPN server … failed verification».
+            // поэтому одного такого предупреждения недостаточно для замены ключа.
             text.contains("Certificate from VPN server", true) ->
-                "сертификат сервера не прошёл проверку — укажите его отпечаток (pin-sha256) во вкладке Cisco"
+                "сертификат сервера не прошёл проверку. Сверьте отпечаток ключа с ИТ-службой"
             text.contains("Failed to open tun", true) || text.contains("Failed to open TUN", true) -> "не удалось создать сетевой интерфейс"
-            c.server.isNotBlank() && text.contains("proxy", true) && (text.contains("fail", true) || text.contains("error", true)) ->
+            viaProxy && text.contains("proxy", true) && (text.contains("fail", true) || text.contains("error", true)) ->
                 "не удалось подключиться к серверу через российский VPN — проверьте адрес сервера; если не поможет, выберите другой российский сервер"
             text.contains("Can't assign requested address", true) ->
                 "не удалось соединиться с сервером Cisco: к нему остался маршрут через сеть, к которой Mac уже не подключён. " +
